@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>경주 안심귀갓길 지도</title>
+<style>
+:root{--ink:#16223a;--mute:#66728a;--line:#dde3ec;--bg:#fff;--ok:#1f9d55;--bad:#d64545;--unk:#8a94a3;--accent:#2457c5}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;font-family:-apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;color:var(--ink);font-size:14px}
+#map{position:absolute;inset:0}
+.top{position:absolute;z-index:5;left:10px;right:10px;top:10px;max-width:520px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+h1{font-size:16px;margin:0 0 4px}
+.stale{margin:0 0 8px;color:var(--mute);font-size:12px;line-height:1.4}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.row button{font:inherit;border:1px solid var(--line);background:#fff;border-radius:999px;padding:5px 12px;color:var(--ink)}
+.row button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.legend{display:flex;gap:12px;margin-top:8px;font-size:12px;color:var(--mute)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:-1px}
+.tools{position:absolute;z-index:5;right:10px;bottom:10px;display:flex;flex-direction:column;gap:6px;align-items:flex-end}
+.tools button{font:inherit;border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 12px}
+.tools button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.card{position:absolute;z-index:6;left:10px;right:10px;bottom:10px;max-width:520px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px;display:none}
+.card.show{display:block}
+.card h2{font-size:16px;margin:0 0 2px}
+.card .sub{color:var(--mute);font-size:12px;margin-bottom:10px}
+.card dl{margin:0;display:grid;grid-template-columns:96px 1fr;gap:6px 10px}
+.card dt{color:var(--mute)}
+.card dd{margin:0}
+.badge{display:inline-block;border-radius:6px;padding:1px 8px;font-size:12px;color:#fff}
+.note{margin-top:10px;padding-top:10px;border-top:1px solid var(--line);color:var(--mute);font-size:12px;line-height:1.5}
+.x{position:absolute;right:10px;top:8px;border:0;background:none;font-size:22px;color:var(--mute)}
+.err{position:absolute;inset:0;z-index:9;background:#fff;padding:90px 20px 20px;display:none;line-height:1.6}
+@media (min-width:700px){.card{left:10px;right:auto;width:420px}.tools{bottom:10px}}
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div class="top">
+  <h1>경주 안심귀갓길 지도</h1>
+  <p class="stale">경찰서 자료는 약 2년 전에 작성됐어요. 지점마다 마지막 현장 확인 날짜와 시설 상태를 함께 보여줘요.</p>
+  <div class="row" id="tabs"></div>
+  <div class="legend">
+    <span><i style="background:var(--ok)"></i>확인됨</span>
+    <span><i style="background:var(--bad)"></i>문제 있음</span>
+    <span><i style="background:var(--unk)"></i>현장 미확인</span>
+  </div>
+</div>
+
+<div class="tools">
+  <button id="edit">위치 보정</button>
+  <button id="copy" style="display:none">위치 JSON 복사</button>
+</div>
+
+<div class="card" id="card"></div>
+
+<div class="err" id="err">
+  <b>지도를 불러오지 못했어요.</b><br>
+  1) 이 파일을 <code>http://localhost:5500</code> 주소로 열어야 해요. (VS Code의 Live Server, 또는 터미널에서 <code>python3 -m http.server 5500</code>)<br>
+  2) 카카오 개발자 사이트에서 <b>카카오맵 사용 설정</b>이 ON인지, JavaScript SDK 도메인에 <code>http://localhost:5500</code>이 등록됐는지 확인해 주세요.
+</div>
+
+<script>
+const KAKAO_JS_KEY = 'edabccd3c621081055c5a5a8dfa87f7d';
+
+/* ---------- 데이터 ----------
+   좌표는 손으로 표시한 지도를 보고 잡은 대략 위치예요.
+   '위치 보정'으로 마커를 끌어서 맞춘 뒤 JSON을 복사해 아래 lat, lng에 반영하세요.
+   installed: 미확인|있음|없음|위치변경  / condition: 미확인|정상|훼손|철거  / operating: 미확인|작동 확인|고장 */
+const base = {installed:'미확인', condition:'미확인', operating:'미확인', reason:'아직 현장 확인 전', checkedAt:'-', source:'경찰서 자료(약 2년 전) 기준'};
+const CCTV = [
+  {id:'s1',  dong:'성건동', name:'불날개·얼리버드커피랩 사이 골목', lat:35.8449, lng:129.2120},
+  {id:'s2',  dong:'성건동', name:'공영주택길7번길 부근',           lat:35.8458, lng:129.2142},
+  {id:'s3',  dong:'성건동', name:'다솜어린이집·천호미니슈퍼 부근', lat:35.8447, lng:129.2150},
+  {id:'s4',  dong:'성건동', name:'도원마트&미트 부근',             lat:35.8440, lng:129.2160},
+  {id:'s5',  dong:'성건동', name:'금성로396번길 양지슈퍼 부근',    lat:35.8432, lng:129.2130},
+  {id:'s6',  dong:'성건동', name:'GS25(자담치킨 아래) 부근',       lat:35.8430, lng:129.2150},
+  {id:'s7',  dong:'성건동', name:'우리집식당·성건성당 부근',       lat:35.8422, lng:129.2138},
+  {id:'s8',  dong:'성건동', name:'금성로372번길 신흥그린시아2차',  lat:35.8412, lng:129.2165},
+  {id:'s9',  dong:'성건동', name:'손오공PC 아래 CU 부근',          lat:35.8404, lng:129.2152},
+  {id:'s10', dong:'성건동', name:'현대오일뱅크 부근',              lat:35.8442, lng:129.2112},
+  {id:'s11', dong:'성건동', name:'성건주민센터 네거리',            lat:35.8420, lng:129.2118},
+  {id:'h1',  dong:'황오동', name:'동국투어·노서한옥 앞',           lat:35.8392, lng:129.2127}
+].map(p => Object.assign({}, base, p));
+
+const PATHS = [
+  {dong:'성건동', name:'경주여고 앞길 안심골목길',   pts:[[35.8474,129.2098],[35.8462,129.2122]]},
+  {dong:'성건동', name:'배스킨라빈스 쪽 안심골목길', pts:[[35.8444,129.2104],[35.8447,129.2126]]},
+  {dong:'황오동', name:'노서어린이공원
